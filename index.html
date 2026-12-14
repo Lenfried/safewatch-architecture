@@ -108,6 +108,14 @@ dialog p,details p, .info {color:var(--text);font-size:15px}
 dl {margin:20px 0 0}
 dt {font-weight:650;font-size:15px}
 dd {font-size:15px;color:var(--text);margin:3px 0 15px}
+.why {background:var(--wash);border-radius:13px;padding:15px 17px;margin:0 0 18px}
+.why h3 {font-size:15px;font-weight:650;color:var(--blue);margin:0 0 6px}
+.why p {font-size:15px;color:var(--text)}
+.why p+p {margin-top:8px}
+.adrs {display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:11px;font-size:13px;font-weight:600}
+.adrs a {color:var(--blue)}
+.adrs a:hover {text-decoration:underline}
+.adrs small {color:var(--dim);font-weight:500}
 .source {border-top:1px solid var(--line);padding-top:17px;color:var(--blue);display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600}
 .source:hover {text-decoration:underline}
 code {font-family:Consolas,monospace;background:#eef2f9;border-radius:4px;padding:1px 4px;font-size:.94em;overflow-wrap:anywhere}
@@ -299,7 +307,7 @@ summary strong {min-width:185px;font-weight:650}
         <div class="integrations"></div>
       </div>
     </div>
-    <p class="note" data-icon="mouse-pointer-click">Select a component for details and source code.</p>
+    <p class="note" data-icon="mouse-pointer-click">Select a component for details, design reasoning and source code.</p>
   </section>
   <section id="stackList" class="surface list" aria-label="Stack details" hidden></section>
   <section id="release" hidden>
@@ -313,6 +321,7 @@ summary strong {min-width:185px;font-weight:650}
   <h2 id="componentTitle"></h2>
   <p id="purpose"></p>
   <dl id="facts"></dl>
+  <section class="why" id="rationale" aria-labelledby="whyTitle" hidden><h3 id="whyTitle">Why this design</h3><div id="whyText"></div><div class="adrs" id="adrLinks"></div></section>
   <div id="reference"></div>
 </dialog>
 <script>
@@ -415,7 +424,10 @@ const parts = {
       ["Read","Server components load data directly. The map refreshes through GET /api/v1/incidents."],
       ["Write","The API gets the reporter’s identity from the session and validates the report with Zod before saving it."],
       ["Notify","After returning 201 Created, the app calls the shared notification code to reach nearby subscribers."]
-    ], path:"apps/web/app/api/v1/incidents/route.ts"
+    ], path:"apps/web/app/api/v1/incidents/route.ts",
+    why:["The web app pushes a resident’s report itself, right after the 201 goes out, so neighbors hear within seconds. Leaving it to the worker’s sweep alone was rejected because it would add two to three minutes on average.",
+         "One replica always runs, so no visitor waits on a cold start. The team estimates about $10 a month for the idle replica."],
+    adrs:[["0022","report-push-from-the-web-app","Proposed"],["0021","web-app-always-on","Proposed"]]
   },
   postgres: {
     name:"PostgreSQL", caption:"Incidents, users & alerts", icon:"database", color:"green",
@@ -424,7 +436,10 @@ const parts = {
       ["Incidents","Incident stores each report or imported event. IncidentUpdate records its history and IncidentMark tracks resident confirmations."],
       ["People","User, Profile, Account, Session and VerificationToken support profiles and sign-in. EmergencyContact stores each person’s contact list."],
       ["Delivery","Alert records the message, AlertLog tracks delivery to each recipient and PushSubscription identifies subscribed browsers."]
-    ], path:"packages/db/prisma/schema"
+    ], path:"packages/db/prisma/schema",
+    why:["PostgreSQL is the source of truth. The feed reads it directly, so if indexing a report in Redis fails, the report is still saved and only radius search is affected.",
+         "Prisma gives the web app and worker one type-checked client, so a removed column breaks the build instead of a request. Migrations are SQL files in the repository. The same code reaches a local server, in-memory PGlite in tests or Azure by changing DATABASE_URL."],
+    adrs:[["0004","prisma-orm","Accepted"],["0005","pglite-tests","Accepted"]]
   },
   feeds: {
     name:"Public feeds", caption:"NWS · NYC 311 · MTA", icon:"radio", color:"purple",
@@ -442,7 +457,10 @@ const parts = {
       ["Import and notify","The worker updates public incidents, sends eligible alerts and checks for missed community notifications."],
       ["Summarize and expire","It writes short summaries and expires reports that have gone two hours without confirmation."],
       ["Check pending email","With SMTP configured, the last step processes SOS emails. Each task runs even if an earlier one fails."]
-    ], path:"apps/worker/src/rounds.ts"
+    ], path:"apps/worker/src/rounds.ts",
+    why:["The worker sleeps between five-minute runs, so a scheduled job that scales to zero replaced an always-on replica. It also needs no storage queue and keeps imports from competing with requests on the web replica.",
+         "Tasks run in a fixed order. Summaries see what was just imported, and a slow mail server delays nothing else."],
+    adrs:[["0018","worker-on-a-schedule","Proposed"]]
   },
   redis: {
     name:"Upstash Redis", caption:"Location index", icon:"map-pin", color:"green",
@@ -451,7 +469,11 @@ const parts = {
       ["Search","The web app can find nearby incidents using a geographic radius query."],
       ["Match subscribers","The shared push code reads all saved coordinates in one pipelined request and calculates the distance to each new incident."],
       ["When indexing fails","PostgreSQL retains the incident. A location lookup can miss a pin until the index is updated."]
-    ], path:"packages/redis/src/geo.ts"
+    ], path:"packages/redis/src/geo.ts",
+    why:["Redis’s geospatial commands (GEOADD, GEOPOS and GEOSEARCH) answer “what is near this point?” from memory. Redis is an index next to PostgreSQL, not the system of record.",
+         "Push matching reads each subscriber’s point and measures distance in code. Cost grows with subscribers rather than incidents, and the one-mile rule is tested code rather than a faked Redis call.",
+         "Upstash has no local emulator. The team accepted it as the one cloud service without a local stand-in rather than delay the location, SOS and nearby features. Tests use an in-memory fake."],
+    adrs:[["0012","upstash-redis-cloud-dependency","Proposed"]]
   },
   auth: {
     name:"GitHub sign-in", icon:"key-round", color:"blue",
@@ -491,12 +513,17 @@ const parts = {
   migrate: {
     name:"Migrate", caption:"Apply SQL changes", icon:"database-zap", color:"green",
     purpose:"The pipeline starts a one-time Azure Container Apps Job against PostgreSQL.",
-    facts:[["Before rollout","The migration process applies pending schema changes."],["On failure","The release stops before creating a web revision. Shipped migrations are repaired with a new migration."]], path:"apps/migrate/src/index.ts"
+    facts:[["Before rollout","The migration process applies pending schema changes."],["On failure","The release stops before creating a web revision. Shipped migrations are repaired with a new migration."]], path:"apps/migrate/src/index.ts",
+    why:["Migrating in the web app’s start command was rejected. A long migration could be killed partway by the health check, every cold start would run it again and nothing would stop two replicas from migrating at once. Migrating from the GitHub runner would mean opening the database firewall to CI."],
+    adrs:[["0014","migrate-in-a-container-apps-job","Proposed"]]
   },
   revision: {
     name:"Web revision", caption:"Check readiness", icon:"panels-top-left", color:"blue",
     purpose:"Azure starts the new web revision while the current version continues serving requests.",
-    facts:[["Health check","GET /api/health checks the database and validates service configuration."],["Traffic switch","Azure routes requests to the new revision when the probe succeeds. The workflow waits for readiness."]], path:"apps/web/app/api/health/route.ts"
+    facts:[["Health check","GET /api/health checks the database and validates service configuration."],["Traffic switch","Azure routes requests to the new revision when the probe succeeds. The workflow waits for readiness."]], path:"apps/web/app/api/health/route.ts",
+    why:["Azure’s readiness probe decides when a revision gets traffic, instead of a scripted smoke test. The workflow has one deploy step, and a broken revision never serves.",
+         "The trade-off is rollback: it means redeploying the previous image, which takes minutes rather than seconds."],
+    adrs:[["0013","readiness-probe-gates-traffic","Proposed"]]
   },
   schedule: {
     name:"Worker job", caption:"Use on next run", icon:"clock-3", color:"blue",
@@ -565,7 +592,7 @@ const repo = [
   ["folder-tree","Shared packages",["db","domain","auth","redis","nearby-push","services","log"],[
     ["db and redis","Expose the Prisma client, schema and location helpers."],["domain and auth","Provide validation, application queries and identity for the web app."],["nearby-push","Shares matching and delivery between the web app and worker."],["services and log","Wrap external providers and structured logging."]],"packages"],
   ["git-branch","Code boundaries",["TypeScript","pnpm workspaces"],[
-    ["Dependencies","Apps import shared packages. Only the web app imports domain. The worker reads shared data independently."],["Change history","Specs describe current behavior, decision records explain design choices and runbooks document operations."]],"docs/specs/monorepo.md"]
+    ["Dependencies","Apps import shared packages. Only the web app imports domain. The worker reads shared data independently."],["Why","No app imports another, so shared code has one home in packages (ADR-0001). The worker skips domain so it doesn’t inherit the web app’s validation rules (ADR-0009)."],["Change history","Specs describe current behavior, decision records explain design choices and runbooks document operations."]],"docs/specs/monorepo.md"]
 ];
 const deployment = [
   ["circle-check","What can stop a release?",[],[
@@ -593,6 +620,10 @@ function inspect(item) {
   byId("componentTitle").textContent = item.name;
   byId("purpose").textContent = item.purpose;
   byId("facts").innerHTML = item.facts.map(([term,text]) => '<dt>'+term+'</dt><dd>'+text+'</dd>').join("");
+  byId("rationale").hidden = !item.why;
+  byId("whyText").innerHTML = (item.why || []).map(text => "<p>"+text+"</p>").join("");
+  byId("adrLinks").innerHTML = (item.adrs || []).map(([number,slug,status]) =>
+    '<a target="_blank" rel="noopener" href="' + root + 'blob/' + revision + '/docs/adr/' + number + '-' + slug + '.md">ADR-' + number + ' <small>' + status + '</small> ' + icon("arrow-up-right") + '</a>').join("");
   byId("reference").innerHTML = source(item.path);
   modal.showModal();
   modal.scrollTop = 0;
