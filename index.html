@@ -27,7 +27,6 @@ header {background:white;border-bottom:1px solid var(--line)}
 .bar,.heading,.lineup,.stackHead {justify-content:space-between;gap:18px}
 .bar {min-height:76px}
 .brand {font-size:22px;font-weight:750;letter-spacing:-.9px;gap:10px}
-.logo {display:grid;place-items:center;background:var(--blue);color:white;border-radius:11px;width:37px;height:37px}
 nav {align-self:stretch;gap:clamp(18px,2.7vw,42px)}
 nav a {display:flex;align-items:center;gap:8px;color:var(--text);font-size:15px;font-weight:600;position:relative}
 nav a {height:100%}
@@ -259,7 +258,7 @@ summary strong {min-width:185px;font-weight:650}
 <body>
 <header>
 <div class="bar wrap">
-  <a class="brand" href="#architecture"><span class="logo" data-icon="shield-check"></span>SafeWatch</a>
+  <a class="brand" href="#architecture">SafeWatch</a>
   <nav aria-label="Explore SafeWatch">
     <a href="#architecture" data-icon="network">Architecture</a>
     <a href="#flows" data-icon="route">How it works</a>
@@ -370,7 +369,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
  */
 const icons = {
-  "shield-check": "<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/><path d=\"m9 12 2 2 4-4\"/>",
   "route": "<path d=\"M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H15\"/><circle cx=\"18\" cy=\"19\" r=\"3\"/><circle cx=\"6\" cy=\"5\" r=\"3\"/>",
   "layers": "<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"/><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"/>",
   "cloud": "<path d=\"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9\"/>",
