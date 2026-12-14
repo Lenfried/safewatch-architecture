@@ -1,0 +1,725 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SafeWatch · System architecture</title>
+<style>
+:root {
+  --ink:#121e39; --text:#4d5e78; --line:#dbe3ee; --blue:#3157df;
+  --wash:#eef3ff; --dim:#697993; --page:#f7f9fd;
+  font-family:"Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  color:var(--ink); background:var(--page); font-size:16px; line-height:1.5;
+}
+* {box-sizing:border-box}
+body,h1,h2,h3,p {margin:0}
+[hidden] {display:none!important}
+button,select {font:inherit;color:inherit;cursor:pointer}
+button {padding:0;border:0;background:none}
+a {color:inherit;text-decoration:none}
+:focus-visible {outline:3px solid #2449d4;outline-offset:4px}
+svg {height:1.2em;width:1.2em;flex:none;vertical-align:middle}
+.wrap {width:min(1180px,92%);margin:auto}
+header {background:white;border-bottom:1px solid var(--line)}
+.bar,.brand,nav,.link,.action,.heading,.node,.label,.service,.mark,.row,.lineup,.flowControls,.timing,.stackHead {
+  display:flex;align-items:center;
+}
+.bar,.heading,.lineup,.stackHead {justify-content:space-between;gap:18px}
+.bar {min-height:76px}
+.brand {font-size:22px;font-weight:750;letter-spacing:-.9px;gap:10px}
+.logo {display:grid;place-items:center;background:var(--blue);color:white;border-radius:11px;width:37px;height:37px}
+nav {align-self:stretch;gap:clamp(18px,2.7vw,42px)}
+nav a {display:flex;align-items:center;gap:8px;color:var(--text);font-size:15px;font-weight:600;position:relative}
+nav a {height:100%}
+nav a[aria-current],nav a:hover,.link:hover {color:var(--blue)}
+nav a[aria-current]::after {content:"";height:3px;position:absolute;bottom:0;left:0;right:0;background:var(--blue);border-radius:3px}
+.link,.action {gap:9px;font-weight:600;font-size:14px;justify-content:center}
+.link {color:var(--text)}
+.action,select {border:1px solid var(--line);border-radius:10px;padding:11px 17px;background:white}
+.primary {background:var(--blue);color:white;border-color:var(--blue);box-shadow:0 3px 6px #2446cc18}
+.primary:hover {background:#213fbc}
+.heading {margin:clamp(25px,4.5vh,52px) 0 26px}
+h1 {font-weight:705;font-size:clamp(30px,3vw,40px);line-height:1.14;letter-spacing:-1.5px}
+.heading p {margin-top:9px;color:var(--text);font-size:17px}
+.heading .action {flex:none}
+.surface {border-radius:20px;border:1px solid var(--line);background:white;box-shadow:0 4px 16px #172d5b06}
+.board {overflow:hidden}
+.dot {background-color:#fcfdff;background-image:radial-gradient(#dfe5f1 .85px,transparent 1px);background-size:17px 17px}
+.system {
+  --gap:clamp(37px,6vh,68px);
+  display:grid;grid-template-columns: 1fr 10% 1.06fr 10% 1fr;
+  grid-template-rows:36px auto var(--gap) auto;
+  padding:clamp(35px,6vh,68px) 5% clamp(46px,7.5vh,78px);
+  position:relative;isolation:isolate;
+}
+.label {align-self:start;justify-self:center;gap:7px;color:#596982;font-size:12px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase}
+.label svg {font-size:15px}
+.label.azure {color:#2648c5}
+.boundary {grid-column:3;grid-row:1/5;background:#eff4ff;border:1.5px dashed #9ab2f8;border-radius:19px;margin:-18px -20px -23px;z-index:-1}
+#clientLabel {grid-area:1/1} #azureLabel {grid-area:1/3} #dataLabel {grid-area:1/5}
+#browser {grid-area:2/1} #feeds {grid-area:4/1} #web {grid-area:2/3} #worker {grid-area:4/3}
+#postgres {grid-area:2/5} #redis {grid-area:4/5}
+#https {grid-area:2/2} #fetch {grid-area:4/2}
+#upper {grid-area:2/4} #lower {grid-area:4/4}
+.wire {position:relative;display:flex;align-items:center;justify-content:center;color:#8192ad}
+.wire:before,.bridge:before {content:"";background:currentColor;position:absolute}
+.wire:before {height:2px;left:1px;right:1px;background:linear-gradient(to right,var(--left,currentColor) 50%,var(--right,currentColor) 50%)}
+.wire.from {--left:var(--blue)}
+.wire.to {--right:var(--blue)}
+.wire.from b,.wire.to i {color:var(--blue)}
+.wire i,.wire b {width:0;height:0;border:5px solid transparent;position:absolute}
+.wire i {border-left:7px solid currentColor;right:-5px}
+.wire b {border-right:7px solid currentColor;left:-5px}
+.wire span,.bridge span {color:var(--text);font-size:12px;font-weight:600;line-height:1.15;background:#fcfdff;border-radius:3px;padding:2px 5px;position:relative}
+.wire span {transform:translateY(-16px)}
+.bridge {grid-area:2/4/5/5;position:relative;align-self:center;height:calc(50% + var(--gap) / 2);display:grid;place-items:center;color:#8192ad}
+.bridge:before {width:2px;top:0;bottom:0}
+.bridge span {text-align:center}
+.node,.service,.stage {border:1px solid #d3ddec;border-radius:14px;background:white;box-shadow:0 3px 7px #253a6309,0 1px 2px #20315409;text-align:left}
+.node {min-height:clamp(98px,13vh,122px);gap:14px;padding:16px clamp(12px,1.5vw,23px);position:relative}
+#web,#worker {border-color:#b9cafa}
+.node strong,.stage strong {display:block;font-size:clamp(16px,1.45vw,20px);letter-spacing:-.45px;font-weight:670;line-height:1.25}
+.node small,.stage small {color:var(--text);font-size:14px;display:block;line-height:1.35;margin-top:5px}
+.node>svg,.service>svg:last-child,.stage>svg:last-child {color:#8493ad;width:16px;height:16px}
+.node>svg,.stage>svg:last-child {position:absolute;right:10px;top:10px}
+.purple {--accent:#7942c6;--tint:#f2ecff}
+.blue {--accent:#3157df;--tint:#e9efff}
+.green {--accent:#057d72;--tint:#dff6f2}
+.orange {--accent:#b85b10;--tint:#fff0dd}
+.mark {justify-content:center;flex:none;color:var(--accent);background:var(--tint);width:46px;height:46px;border-radius:13px;font-size:21px}
+.node:hover,.service:hover,.stage:hover,.current {outline:2px solid var(--accent);outline-offset:-1px;box-shadow:0 5px 14px #23499514}
+.services {padding:23px 4% 28px;border-top:1px solid var(--line)}
+.services .label {justify-self:start;margin-bottom:15px}
+.integrations {display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.service {gap:9px;padding:14px 13px;font-size:14px;font-weight:600;border-radius:11px;box-shadow:none}
+.service>svg:first-child {color:var(--accent);width:20px;height:20px}
+.service>svg:last-child {margin-left:auto}
+.note {font-size:14px;color:var(--text);gap:8px;margin-top:16px;display:flex;align-items:center}
+.note svg {color:var(--blue)}
+main {padding-bottom:38px}
+dialog {color:var(--ink);background:white;width:min(505px,92%);padding:28px 30px 26px;border:0;border-radius:20px;box-shadow:0 18px 80px #0a19363b;max-height:90dvh}
+dialog::backdrop {background:#12234755;backdrop-filter:blur(3px)}
+body:has(dialog[open]) {overflow:hidden}
+.iconButton {height:40px;width:40px;border-radius:9px;display:grid;place-items:center;color:var(--text)}
+.iconButton:hover,.action:not(.primary):hover {background:var(--wash)}
+h2 {font-size:25px;line-height:1.25;letter-spacing:-.75px}
+dialog h2 {margin:15px 0 7px}
+dialog p,details p, .info {color:var(--text);font-size:15px}
+dl {margin:20px 0 0}
+dt {font-weight:650;font-size:15px}
+dd {font-size:15px;color:var(--text);margin:3px 0 15px}
+.source {border-top:1px solid var(--line);padding-top:17px;color:var(--blue);display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600}
+.source:hover {text-decoration:underline}
+code {font-family:Consolas,monospace;background:#eef2f9;border-radius:4px;padding:1px 4px;font-size:.94em;overflow-wrap:anywhere}
+select {min-width:232px;font-size:15px;font-weight:600;padding-right:12px;max-width:100%}
+.flowPanel {padding:21px 26px;margin-bottom:17px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:20px}
+.flowPanel h2 {font-size:21px;letter-spacing:-.4px;margin:6px 0}
+.flowPanel p {max-width:74ch;line-height:1.5}
+.flowControls {gap:9px}
+.flowControls button:disabled {cursor:default;opacity:.4}
+.flowControls .primary {min-width:106px}
+.steps {display:flex;gap:4px;align-items:center;color:var(--blue);font-size:13px;font-weight:650}
+.steps span {margin-right:9px}
+.steps button {width:30px;height:22px;display:grid;align-items:center}
+.steps button:after {content:"";height:5px;border-radius:3px;background:#dae2f1}
+.steps button.past:after {background:#9cb1fb}
+.steps button:hover:after,.steps button[aria-current]:after {background:var(--blue)}
+.walk .system {--gap:40px;padding-block:35px 39px}
+.walk .node {min-height:86px}
+.walk .services {padding-block:15px 18px}
+.walk .services .label {margin-bottom:10px}
+.walk .current {background:var(--tint);outline-width:2px;box-shadow:0 0 0 5px #3157df11}
+.walk .current .mark {background:var(--accent);color:white}
+.walk .activeWire {color:var(--blue)}
+@media(min-width:931px) and (max-height:850px) {
+  .walk .heading {margin:22px 0 17px}
+  .walk .flowPanel {padding:15px 24px}
+  .walk .system {--gap:32px;padding-block:27px 32px}
+  .walk .services {padding-block:12px 15px}
+  .walk .service {padding-block:11px}
+}
+.switch {display:flex;gap:3px;padding:4px;background:#e7edf7;border-radius:11px;flex:none}
+.switch button {font-size:14px;padding:8px 15px;color:var(--text);font-weight:600;border-radius:8px}
+.switch button[aria-pressed=true] {color:var(--blue);background:white;box-shadow:0 1px 5px #2437591c}
+.list {padding:0 26px}
+details+details {border-top:1px solid var(--line)}
+summary {display:flex;align-items:center;gap:15px;cursor:pointer;padding:18px 0;list-style:none;font-weight:650}
+summary::-webkit-details-marker {display:none}
+summary>svg {margin-left:auto;color:var(--dim)}
+details[open] summary>svg {transform:rotate(180deg)}
+summary:hover {color:var(--blue)}
+summary .mark {width:38px;height:38px;font-size:18px;border-radius:10px}
+summary strong {min-width:185px;font-weight:650}
+.tags {display:flex;gap:7px;flex-wrap:wrap}
+.tags span {padding:4px 10px;border-radius:6px;background:#f1f4fa;color:#344664;font-weight:500;font-size:14px}
+.more {padding:0 30px 20px 53px;max-width:90ch}
+.more p+p {margin-top:8px}
+.more b {font-weight:600;color:var(--ink)}
+.more .source {border:none;padding-top:11px}
+.pipeline {display:flex;align-items:stretch;padding:40px 3%}
+.stage {flex:1;position:relative;padding:20px 14px;display:flex;flex-direction:column;align-items:center;text-align:center}
+.stage strong {margin-top:13px;font-size:17px}
+.pipeline>svg {align-self:center;margin:0 .6vw;color:var(--dim)}
+.subhead {margin:28px 0 13px;font-size:21px}
+@media(max-width:1080px) {
+  .system {padding-inline:3%}
+  .node {gap:10px;padding:13px}
+  .node small {font-size:13px}
+  .mark {width:38px;height:38px;font-size:18px}
+  .service {font-size:13px;padding:13px 10px;gap:6px}
+  .integrations {gap:8px}
+  .boundary {margin-inline:-13px}
+  .services {padding-inline:3%}
+  nav {gap:22px}
+  .stage {padding-inline:8px}
+}
+@media(max-width:930px) {
+  .bar {flex-wrap:wrap;padding-top:14px;gap:4px}
+  nav {order:3;width:100%;height:52px;justify-content:space-between}
+  .node {flex-direction:column;justify-content:center;align-items:start;gap:9px}
+  .node strong {font-size:17px}
+  .system {--gap:37px}
+  .service>svg:last-child {display:none}
+  .service {flex-direction:column;justify-content:center;text-align:center}
+  .flowPanel {grid-template-columns:1fr;gap:9px}
+  .flowControls {justify-content:end}
+  .heading p {font-size:16px}
+  .pipeline {padding:25px 2%}
+  .stage strong {font-size:15px}
+  .stage small {font-size:13px}
+  summary {flex-wrap:wrap;gap:10px}
+  .tags {order:4;flex-basis:100%;margin-left:48px}
+  .more {padding-left:48px}
+}
+@media(max-width:720px) {
+  nav {gap:4px}
+  nav a {font-size:clamp(12px,3.15vw,15px)}
+  nav svg {display:none}
+  .brand {font-size:20px}
+  .heading {align-items:start;flex-direction:column;gap:14px;margin:22px 0 18px}
+  h1 {font-size:29px}
+  .heading p {font-size:15px;margin-top:5px}
+  .heading .action {padding:9px 13px}
+  .system,.walk .system {grid-template-columns:1fr 14% 1fr;grid-template-rows:auto auto 18px auto 54px auto; padding:21px 4% 18px}
+  .label {font-size:10px;letter-spacing:1px;text-align:center;align-self:center;justify-content:center}
+  .label svg {display:none}
+  #azureLabel {grid-area:1/3} #clientLabel,#azureLabel {padding-bottom:12px}
+  #dataLabel {grid-area:5/1/6/4;background:#fcfdff;padding:0 7px;position:relative}
+  #dataLabel:after {content:"· Web app & worker"}
+  #postgres {grid-area:6/1} #redis {grid-area:6/3}
+  .boundary {margin:-9px -7px -8px}
+  .node {padding:11px;gap:6px;border-radius:11px}
+  .node>svg {right:6px;top:7px}
+  .node small {font-size:12px;margin-top:3px}
+  .node strong {font-size:15px;letter-spacing:-.4px}
+  .mark {width:34px;height:34px;font-size:17px;border-radius:9px}
+  .wire span {font-size:10px;padding:0 1px}
+  #upper,#lower,.bridge {display:none}
+  .services,.walk .services {padding:15px 4%}
+  .services .label {justify-content:start;margin-bottom:10px}
+  .integrations {grid-template-columns:1fr 1fr}
+  .service {flex-direction:row;padding:11px 8px;justify-content:start;text-align:left}
+  .service>svg:first-child {width:17px}
+  .note {font-size:13px;align-items:start}
+  .flowPanel {padding:14px 16px}
+  .flowPanel h2 {font-size:18px}
+  .flowPanel p {font-size:14px}
+  .flowControls .action {padding:9px 12px}
+  .pipeline {flex-direction:column;gap:5px;padding:16px}
+  .stage {display:grid;grid-template-columns:auto 1fr;text-align:left;gap:0 13px;padding:12px}
+  .stage .mark {grid-row:span 2}
+  .stage strong {margin:0;font-size:16px}
+  .stage small {margin:0}
+  .pipeline>svg {transform:rotate(90deg)}
+  .list {padding:0 15px}
+  summary {font-size:15px}
+  summary strong {min-width:0;flex:1}
+  .tags {margin:0;gap:5px}
+  .tags span {font-size:13px}
+  .more {padding-inline:0}
+  dialog {padding:20px}
+}
+@media(max-width:365px) {
+  nav {display:grid;grid-template-columns:1fr 1fr;height:82px}
+  nav a {justify-content:center;font-size:14px}
+  .node {padding:8px}
+  .wire span {display:none}
+  .service {font-size:12px}
+}
+</style>
+</head>
+<body>
+<header>
+<div class="bar wrap">
+  <a class="brand" href="#architecture"><span class="logo" data-icon="shield-check"></span>SafeWatch</a>
+  <nav aria-label="Explore SafeWatch">
+    <a href="#architecture" data-icon="network">Architecture</a>
+    <a href="#flows" data-icon="route">How it works</a>
+    <a href="#stack" data-icon="layers">Tech stack</a>
+    <a href="#deploy" data-icon="cloud-upload">Deployment</a>
+  </nav>
+  <a class="link" href="https://github.com/SafeWatch-CTP/team3-safewatch" target="_blank" rel="noopener">GitHub <span data-icon="arrow-up-right"></span></a>
+</div>
+</header>
+<main class="wrap">
+  <div class="heading">
+    <div><h1 id="title"></h1><p id="subtitle"></p></div>
+    <a href="#flows" class="action primary" id="explore">Trace a report <span data-icon="arrow-right"></span></a>
+    <select id="scenario" aria-label="Choose a walkthrough" hidden></select>
+    <div class="switch" id="switch" hidden>
+      <button id="technologies" aria-pressed="true">Technologies</button>
+      <button id="repository" aria-pressed="false">Repository</button>
+    </div>
+  </div>
+  <section class="surface flowPanel" id="walkthrough" aria-label="Walkthrough" hidden>
+    <div>
+      <div class="steps" id="steps"></div>
+      <div aria-live="polite" aria-atomic="true"><h2 id="stepTitle"></h2><p class="info" id="stepBody"></p></div>
+    </div>
+    <div class="flowControls">
+      <button class="action" id="previous" data-icon="arrow-left">Back</button>
+      <button class="action primary" id="next"></button>
+    </div>
+  </section>
+  <section id="diagram" aria-label="Production architecture">
+    <div class="board surface">
+      <div class="system dot">
+        <div class="boundary"></div>
+        <div class="label" id="clientLabel">Clients &amp; sources</div>
+        <div class="label azure" id="azureLabel" data-icon="cloud">Azure Container Apps</div>
+        <div class="label" id="dataLabel">Shared data</div>
+        <div class="wire" id="https" aria-hidden="true"><b></b><span>HTTPS</span><i></i></div>
+        <div class="wire" id="fetch" aria-hidden="true"><span>Fetch</span><i></i></div>
+        <div class="wire" id="upper" aria-hidden="true"><b></b><i></i></div>
+        <div class="wire" id="lower" aria-hidden="true"><b></b><i></i></div>
+        <div class="bridge" aria-hidden="true"><span>Read<br>&amp; write</span></div>
+      </div>
+      <div class="services">
+        <div class="label">Connected services</div>
+        <div class="integrations"></div>
+      </div>
+    </div>
+    <p class="note" data-icon="mouse-pointer-click">Select a component for details and source code.</p>
+  </section>
+  <section id="stackList" class="surface list" aria-label="Stack details" hidden></section>
+  <section id="release" hidden>
+    <div class="pipeline surface dot" aria-label="Release sequence"></div>
+    <h2 class="subhead">Deployment details</h2>
+    <div id="deployDetails" class="surface list"></div>
+  </section>
+</main>
+<dialog aria-labelledby="componentTitle">
+  <div class="lineup"><div id="symbol"></div><button aria-label="Close" autofocus class="iconButton" data-icon="x"></button></div>
+  <h2 id="componentTitle"></h2>
+  <p id="purpose"></p>
+  <dl id="facts"></dl>
+  <div id="reference"></div>
+</dialog>
+<script>
+/* ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ */
+const icons = {
+  "shield-check": "<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/><path d=\"m9 12 2 2 4-4\"/>",
+  "route": "<path d=\"M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H15\"/><circle cx=\"18\" cy=\"19\" r=\"3\"/><circle cx=\"6\" cy=\"5\" r=\"3\"/>",
+  "layers": "<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"/><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"/>",
+  "cloud": "<path d=\"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9\"/>",
+  "arrow-up-right": "<path d=\"M7 7h10v10\"/><path d=\"M7 17 17 7\"/>",
+  "arrow-right": "<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>",
+  "chevron-right": "<path d=\"m9 18 6-6-6-6\"/>",
+  "chevron-down": "<path d=\"m6 9 6 6 6-6\"/>",
+  "monitor-smartphone": "<path d=\"M10 14v4\"/><path d=\"M18 5a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h7\"/><path d=\"M7 18h4\"/><rect x=\"15\" y=\"9\" width=\"7\" height=\"12\" rx=\"2\"/>",
+  "radio": "<path d=\"M16.247 7.761a6 6 0 0 1 0 8.478\"/><path d=\"M19.075 4.933a10 10 0 0 1 0 14.134\"/><path d=\"M4.925 19.067a10 10 0 0 1 0-14.134\"/><path d=\"M7.753 16.239a6 6 0 0 1 0-8.478\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/>",
+  "panels-top-left": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M3 9h18\"/><path d=\"M9 21V9\"/>",
+  "settings-2": "<path d=\"M14 17H5\"/><path d=\"M19 7h-9\"/><circle cx=\"17\" cy=\"17\" r=\"3\"/><circle cx=\"7\" cy=\"7\" r=\"3\"/>",
+  "database": "<ellipse cx=\"12\" cy=\"5\" rx=\"9\" ry=\"3\"/><path d=\"M3 5v14a9 3 0 0 0 18 0V5\"/><path d=\"M3 12a9 3 0 0 0 18 0\"/>",
+  "map-pin": "<path d=\"M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0\"/><circle cx=\"12\" cy=\"10\" r=\"3\"/>",
+  "bell": "<path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>",
+  "mail": "<path d=\"m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7\"/><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"/>",
+  "key-round": "<path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\"/><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>",
+  "map": "<path d=\"M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z\"/><path d=\"M15 5.764v15\"/><path d=\"M9 3.236v15\"/>",
+  "x": "<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>",
+  "mouse-pointer-click": "<path d=\"M14 4.1 12 6\"/><path d=\"m5.1 8-2.9-.8\"/><path d=\"m6 12-1.9 2\"/><path d=\"M7.2 2.2 8 5.1\"/><path d=\"M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z\"/>",
+  "git-branch": "<path d=\"M15 6a9 9 0 0 0-9 9V3\"/><circle cx=\"18\" cy=\"6\" r=\"3\"/><circle cx=\"6\" cy=\"18\" r=\"3\"/>",
+  "boxes": "<path d=\"M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3z\"/><path d=\"m7 16.5-4.74-2.85\"/><path d=\"m7 16.5 5-3\"/><path d=\"M7 16.5v5.17\"/><path d=\"M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5z\"/><path d=\"m17 16.5-5-3\"/><path d=\"m17 16.5 4.74-2.85\"/><path d=\"M17 16.5v5.17\"/><path d=\"M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0z\"/><path d=\"M12 8 7.26 5.15\"/><path d=\"m12 8 4.74-2.85\"/><path d=\"M12 13.5V8\"/>",
+  "container": "<path d=\"M22 7.7c0-.6-.4-1.2-.8-1.5l-6.3-3.9a1.72 1.72 0 0 0-1.7 0l-10.3 6c-.5.2-.9.8-.9 1.4v6.6c0 .5.4 1.2.8 1.5l6.3 3.9a1.72 1.72 0 0 0 1.7 0l10.3-6c.5-.3.9-1 .9-1.5Z\"/><path d=\"M10 21.9V14L2.1 9.1\"/><path d=\"m10 14 11.9-6.9\"/><path d=\"M14 19.8v-8.1\"/><path d=\"M18 17.5V9.4\"/>",
+  "database-zap": "<ellipse cx=\"12\" cy=\"5\" rx=\"9\" ry=\"3\"/><path d=\"M3 5v14a9 3 0 0 0 12 2.84\"/><path d=\"M21 5v3\"/><path d=\"m21 12-3 5h4l-3 5\"/><path d=\"M3 12a9 3 0 0 0 11.59 2.87\"/>",
+  "code-xml": "<path d=\"m18 16 4-4-4-4\"/><path d=\"m6 8-4 4 4 4\"/><path d=\"m14.5 4-5 16\"/>",
+  "circle-check": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 9-5.5 5.5L8 12\"/>",
+  "clock-3": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6h4\"/>",
+  "arrow-left": "<path d=\"m12 19-7-7 7-7\"/><path d=\"M19 12H5\"/>",
+  "rotate-ccw": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/>",
+  "network": "<rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"9\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\"/><path d=\"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3\"/><path d=\"M12 12V8\"/>",
+  "test-tubes": "<path d=\"M9 2v17.5A2.5 2.5 0 0 1 6.5 22 2.5 2.5 0 0 1 4 19.5V2\"/><path d=\"M20 2v17.5a2.5 2.5 0 0 1-2.5 2.5 2.5 2.5 0 0 1-2.5-2.5V2\"/><path d=\"M3 2h7\"/><path d=\"M14 2h7\"/><path d=\"M9 16H4\"/><path d=\"M20 16h-5\"/>",
+  "messages-square": "<path d=\"M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z\"/><path d=\"M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1\"/>",
+  "audio-lines": "<path d=\"M2 10v3\"/><path d=\"M6 6v11\"/><path d=\"M10 3v18\"/><path d=\"M14 8v7\"/><path d=\"M18 5v13\"/><path d=\"M22 10v3\"/>",
+  "folder-tree": "<path d=\"M20 10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2.5a1 1 0 0 1-.8-.4l-.9-1.2A1 1 0 0 0 15 3h-2a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z\"/><path d=\"M20 21a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-2.9a1 1 0 0 1-.88-.55l-.42-.85a1 1 0 0 0-.92-.6H13a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z\"/><path d=\"M3 5a2 2 0 0 0 2 2h3\"/><path d=\"M3 3v13a2 2 0 0 0 2 2h3\"/>",
+  "cloud-upload": "<path d=\"M12 13v8\"/><path d=\"M5 16.75A7 7 0 1 1 15.71 9h1.79a4.5 4.5 0 0 1 1.5 8.742\"/><path d=\"m9 16 3-3 3 3\"/>"
+};
+const revision = "9933c8f1c674e236cf36eace1da15c7bdf71800a";
+const parts = {
+  browser: {
+    name:"Resident’s browser", caption:"Map, feed & reports", icon:"monitor-smartphone", color:"purple",
+    purpose:"Residents can check a neighborhood, report a hazard and opt in to alerts on a phone or computer.",
+    facts:[
+      ["Map refresh","The visible map requests incidents every 15 seconds. It pauses in the background and catches up when the tab reopens."],
+      ["Incident feed","The feed refreshes every minute while visible. It also lists incidents that lack a precise location."],
+      ["Notifications","A service worker displays nearby alerts. Tapping one opens the incident."]
+    ], path:"apps/web/app/_components/incident-poller.ts"
+  },
+  web: {
+    name:"Web app & API", caption:"Next.js · React", icon:"panels-top-left", color:"blue",
+    purpose:"One Next.js app serves the interface and handles requests under /api/v1.",
+    facts:[
+      ["Read","Server components load data directly. The map refreshes through GET /api/v1/incidents."],
+      ["Write","The API gets the reporter’s identity from the session and validates the report with Zod before saving it."],
+      ["Notify","After returning 201 Created, the app calls the shared notification code to reach nearby subscribers."]
+    ], path:"apps/web/app/api/v1/incidents/route.ts"
+  },
+  postgres: {
+    name:"PostgreSQL", caption:"Incidents, users & alerts", icon:"database", color:"green",
+    purpose:"The web app and worker use Prisma to read and write the same Azure PostgreSQL database.",
+    facts:[
+      ["Incidents","Incident stores each report or imported event. IncidentUpdate records its history and IncidentMark tracks resident confirmations."],
+      ["People","User, Profile, Account, Session and VerificationToken support profiles and sign-in. EmergencyContact stores each person’s contact list."],
+      ["Delivery","Alert records the message, AlertLog tracks delivery to each recipient and PushSubscription identifies subscribed browsers."]
+    ], path:"packages/db/prisma/schema"
+  },
+  feeds: {
+    name:"Public feeds", caption:"NWS · NYC 311 · MTA", icon:"radio", color:"purple",
+    purpose:"Three sources supply the background worker with weather, city service and subway updates.",
+    facts:[
+      ["National Weather Service","The worker reads active New York State alerts and derives locations from the affected areas."],
+      ["NYC 311","The worker filters service requests from the past 48 hours for selected hazards."],
+      ["MTA","Subway alerts get a pin when they identify one known stop. Broader disruptions appear in the feed. MTA alerts are excluded from nearby pushes."]
+    ], path:"apps/worker/src/ingest"
+  },
+  worker: {
+    name:"Background worker", caption:"Runs every 5 minutes", icon:"settings-2", color:"blue",
+    purpose:"Azure starts a short-lived TypeScript job every five minutes. It shares data and libraries with the web app.",
+    facts:[
+      ["Import and notify","The worker updates public incidents, sends eligible alerts and checks for missed community notifications."],
+      ["Summarize and expire","It writes short summaries and expires reports that have gone two hours without confirmation."],
+      ["Check pending email","With SMTP configured, the last step processes SOS emails. Each task runs even if an earlier one fails."]
+    ], path:"apps/worker/src/rounds.ts"
+  },
+  redis: {
+    name:"Upstash Redis", caption:"Location index", icon:"map-pin", color:"green",
+    purpose:"Redis stores saved user locations and indexes incident coordinates for nearby searches.",
+    facts:[
+      ["Search","The web app can find nearby incidents using a geographic radius query."],
+      ["Match subscribers","The shared push code reads saved coordinates in batches and calculates the distance to each new incident."],
+      ["When indexing fails","PostgreSQL retains the incident. A location lookup can miss a pin until the index is updated."]
+    ], path:"packages/redis/src/geo.ts"
+  },
+  auth: {
+    name:"GitHub sign-in", icon:"key-round", color:"blue",
+    purpose:"GitHub OAuth authenticates residents. Auth.js manages sessions through Prisma.",
+    facts:[["Identity","The web app uses the signed-in user’s ID to scope contacts, saved locations and alerts."],["Storage","The linked account and session live in PostgreSQL."]], path:"packages/auth/src/auth.ts"
+  },
+  maps: {
+    name:"Maps & search", icon:"map", color:"blue",
+    purpose:"Leaflet displays incident pins over OpenStreetMap tiles.",
+    facts:[["Find a place","Residents can use their device or type an address. Photon can supply search results."],["Nearby services","Overpass can supply police stations, fire stations and emergency departments. Local samples are available for both lookups."]], path:"packages/services/src/geocode.ts"
+  },
+  ai: {
+    name:"AI services", icon:"audio-lines", color:"blue",
+    purpose:"The application uses an OpenAI-compatible API for two independent tasks.",
+    facts:[["In the web app","Voice transcription turns a recording into editable text. The resident reviews it before submitting."],["In the worker","A scheduled task adds a one-sentence summary to incidents. Local development can use stand-ins."]], path:"packages/services/src/summarize.ts"
+  },
+  push: {
+    name:"Web Push", icon:"bell", color:"blue",
+    purpose:"The web app and worker send notifications through the browser’s push service using VAPID keys.",
+    facts:[["Who qualifies","Subscribers need a saved location within one mile of an eligible new incident. The person filing a report is excluded."],["What happens next","The browser service worker displays the alert and opens its incident when tapped."],["Missed sends","The worker checks open reports aged 2–15 minutes. It skips anyone who already has an alert for that report, even if delivery failed."]], path:"packages/nearby-push/src/matcher.ts"
+  },
+  email: {
+    name:"SOS email", icon:"mail", color:"blue",
+    purpose:"The scheduled worker can send location details to saved emergency contacts when SMTP is configured.",
+    facts:[["Recording the request","The API saves the SOS and a pending delivery record for each contact together."],["Delivery status","The worker checks pending records and logs each outcome. Without SMTP, records stay pending."],["Time limit","The worker skips resolved alerts and marks requests older than 15 minutes as stale."]], path:"apps/worker/src/sos-email.ts"
+  },
+  build: {
+    name:"GitHub Actions", caption:"Merge to main", icon:"git-branch", color:"purple",
+    purpose:"A change on main starts the deployment workflow.",
+    facts:[["Build","GitHub Actions builds the production image from apps/web/Dockerfile."],["Checks","The workflow checks the migration job and the web app’s readiness probe before rolling out a new revision."]], path:".github/workflows/deploy.yml"
+  },
+  registry: {
+    name:"Registry", caption:"One GHCR image", icon:"container", color:"purple",
+    purpose:"GitHub Container Registry stores the image tagged with the commit SHA.",
+    facts:[["One build","The web app, migration job and scheduled worker use the same image."],["Three commands","Each Azure resource selects a different entry point at startup."]], path:"apps/web/Dockerfile"
+  },
+  migrate: {
+    name:"Migrate", caption:"Apply SQL changes", icon:"database-zap", color:"green",
+    purpose:"The pipeline starts a one-time Azure Container Apps Job against PostgreSQL.",
+    facts:[["Before rollout","The migration process applies pending schema changes."],["On failure","The release stops before creating a web revision. Shipped migrations are repaired with a new migration."]], path:"apps/migrate/src/index.ts"
+  },
+  revision: {
+    name:"Web revision", caption:"Check readiness", icon:"panels-top-left", color:"blue",
+    purpose:"Azure starts the new web revision while the current version continues serving requests.",
+    facts:[["Health check","GET /api/health checks the database and validates service configuration."],["Traffic switch","Azure routes requests to the new revision when the probe succeeds. The workflow waits for readiness."]], path:"apps/web/app/api/health/route.ts"
+  },
+  schedule: {
+    name:"Worker job", caption:"Use on next run", icon:"clock-3", color:"blue",
+    purpose:"The workflow updates the worker’s image reference. The next scheduled run picks it up.",
+    facts:[["Every five minutes","The worker runs each task once and exits."],["Failure handling","Failed tasks are logged. Later tasks still run, and a nonzero exit marks the job as failed."]], path:"apps/worker/src/once.ts"
+  }
+};
+
+const flows = {
+  "Community report":[
+    ["A resident spots a fallen tree","They choose a category and severity, enter a title and optionally dictate details. The browser asks for their location when they submit.","browser"],
+    ["The API checks the report","The browser sends the report to POST /api/v1/incidents. The server verifies the session, validates the fields and labels it a community report.","browser web"],
+    ["SafeWatch saves the location","PostgreSQL stores the report and its coordinates. The web app also adds the coordinates to the Redis location index.","web postgres redis"],
+    ["Nearby subscribers get an alert","After confirming the save, the web app sends a push to subscribers within one mile of the tree, excluding the reporter.","web redis push"],
+    ["The tree appears on the map","Other residents’ visible maps check for updates every 15 seconds. The incident feed refreshes every minute.","web browser"],
+    ["Neighbors keep the map current","A confirmation within half a mile resets the two-hour timer. Three distinct “Not there” votes since the last confirmation close the report. The worker expires unconfirmed reports.","browser web worker postgres"]
+  ],
+  "Public feed update":[
+    ["The worker checks three feeds","Every five minutes, the worker requests NWS weather alerts, NYC 311 service requests and MTA subway alerts. If one source fails, it continues with the others.","feeds worker"],
+    ["Each event gets one record","A source-specific ID lets the worker update the same PostgreSQL record across polls. It indexes coordinates in Redis when available.","worker postgres redis"],
+    ["Eligible events trigger push","The worker checks new weather and 311 incidents against subscribers’ saved locations. MTA alerts appear in the app without a nearby push.","worker redis push"],
+    ["The worker adds a summary","The summary task turns a longer incident description into one plain-language sentence and saves it alongside the original.","worker ai postgres"],
+    ["Residents see the update","The web app reads the latest incidents. A subway disruption spanning multiple stops can appear in the feed without a map pin.","postgres web browser"]
+  ],
+  "Nearby notification":[
+    ["A resident opts in","They save a location and enable push. The browser registers a service worker and shares its subscription with the API.","browser web"],
+    ["SafeWatch stores two pieces","PostgreSQL holds the browser subscription. Redis holds the location the resident wants to monitor.","web postgres redis"],
+    ["A new incident arrives","The web app handles community reports. The scheduled worker handles weather and 311 incidents. Both run the same matching code.","web worker"],
+    ["The matcher checks one mile","The matcher reads saved coordinates from Redis and calculates distances. It skips the reporter and users who already have an alert for this incident.","redis postgres"],
+    ["The browser shows the alert","The sender records the delivery outcome. Tapping the notification opens the incident, even if the map was closed.","push browser"]
+  ],
+  "SOS contacts":[
+    ["A resident confirms the SOS","Two taps on Alert contacts within four seconds start a request for the device’s current coordinates.","browser"],
+    ["The API records the request","The API verifies the account and checks for contacts and an existing active SOS. It stores the alert and one pending email record per contact together.","web postgres"],
+    ["The worker checks pending emails","In production, a scheduled job reads pending records. Email delivery requires SMTP configuration. Without it, the records stay pending.","worker postgres email"],
+    ["Delivery is tracked per contact","The worker records each send result, skips resolved alerts and rejects requests older than 15 minutes. The resident can mark the SOS resolved in the app.","worker postgres email"]
+  ]
+};
+
+const stack = [
+  ["panels-top-left","Interface",["React 19","Next.js 15","Tailwind CSS 4","Leaflet"],[
+    ["Pages and forms","Next.js renders pages. React handles interactive controls, React Hook Form manages form state and Tailwind styles the interface."],
+    ["Map","React Leaflet places incidents and nearby services over OpenStreetMap tiles."]],"apps/web/package.json"],
+  ["code-xml","API & identity",["TypeScript","Next.js routes","Zod","Auth.js"],[
+    ["Requests","Route handlers validate input with Zod and call domain queries. GitHub OAuth and Auth.js supply the session."],
+    ["User data","Private queries use the signed-in account. Unknown and other users’ private resources return 404."]],"apps/web/app/api/v1"],
+  ["database","Data",["PostgreSQL","Prisma 6","Upstash Redis"],[
+    ["Database","Prisma connects both processes to PostgreSQL. Twelve models cover accounts, contacts, incidents, alerts and subscriptions."],
+    ["Location","Redis holds saved coordinates and geographic indexes. The shared notification code computes distances."]],"packages/db/prisma/schema"],
+  ["settings-2","Background jobs",["Node.js","tsx","Axios","protobufjs"],[
+    ["Source formats","The worker reads web feeds and decodes MTA GTFS-Realtime service alerts with protobufjs."],
+    ["Schedule","Each production execution imports incidents, checks missed pushes, summarizes incidents, expires reports and processes SOS email."]],"apps/worker/src/rounds.ts"],
+  ["messages-square","Integrations",["Web Push","Nodemailer","OpenAI SDK","Photon","Overpass"],[
+    ["Notifications","Web Push handles nearby alerts. Nodemailer handles SOS email when SMTP is configured."],
+    ["Content and location","An OpenAI-compatible API supports transcription and summaries. Photon and Overpass can supply address and facility lookups."]],"packages/services/src"],
+  ["cloud","Infrastructure",["Azure Container Apps","GitHub Actions","GHCR"],[
+    ["Release","GitHub Actions publishes a single image to GitHub Container Registry. Azure runs the web app, migration job and worker from that image."],
+    ["Observability","Pino writes structured logs. OpenTelemetry and Prisma instrumentation support request and database traces."]],"docs/specs/deploy.md"],
+  ["test-tubes","Development",["pnpm","Turborepo","Vitest","PGlite","Azurite"],[
+    ["Workspace","pnpm workspaces link apps and shared libraries. Turborepo coordinates builds, type checks and tests."],
+    ["Local environment","Embedded PostgreSQL and Azurite support development. Integration tests use in-memory PGlite."]],"package.json"]
+];
+const repo = [
+  ["boxes","Applications",["web","worker","migrate","db-server"],[
+    ["apps/web","Serves the Next.js interface and HTTP API."],["apps/worker","Runs periodic imports and notifications."],["apps/migrate","Applies database migrations and provides local seed data."],["apps/db-server","Starts embedded PostgreSQL for development."]],"apps"],
+  ["folder-tree","Shared packages",["db","domain","auth","redis","nearby-push","services","log"],[
+    ["db and redis","Expose the Prisma client, schema and location helpers."],["domain and auth","Provide validation, application queries and identity for the web app."],["nearby-push","Shares matching and delivery between the web app and worker."],["services and log","Wrap external providers and structured logging."]],"packages"],
+  ["git-branch","Code boundaries",["TypeScript","pnpm workspaces"],[
+    ["Dependencies","Apps import shared packages. Only the web app imports domain. The worker reads shared data independently."],["Change history","Specs describe current behavior, decision records explain design choices and runbooks document operations."]],"docs/specs/monorepo.md"]
+];
+const deployment = [
+  ["circle-check","What can stop a release?",[],[
+    ["Migration failure","Deployment stops before creating a web revision."],["Readiness failure","The old revision continues serving traffic if the new one fails its health checks. The workflow reports a failure after about five minutes."]],"docs/specs/deploy.md"],
+  ["clock-3","When do jobs run?",[],[
+    ["On deployment","The migration job runs once before the web revision starts."],["On schedule","The worker starts every five minutes. In production it checks the database for pending SOS email deliveries."]],"apps/worker/src/once.ts"],
+  ["monitor-smartphone","How does local development differ?",[],[
+    ["pnpm dev","Runs the web app, a long-running worker, embedded PostgreSQL and the Azurite storage emulator."],["Local services","The development worker can consume queued SOS jobs. Sample data supports address and facility lookups. Saved locations require Upstash credentials."]],"apps/worker/README.md"]
+];
+const byId = id => document.getElementById(id);
+const one = selector => document.querySelector(selector);
+const all = selector => document.querySelectorAll(selector);
+const icon = name => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + '</svg>';
+const mark = item => '<span class="mark ' + item.color + '">' + icon(item.icon) + '</span>';
+const root = "https://github.com/SafeWatch-CTP/team3-safewatch/";
+function source(path) {
+  const isFile = path.split("/").pop().includes(".");
+  return '<a class="source" target="_blank" rel="noopener" href="' + root + (isFile ? 'blob/' : 'tree/') + revision + '/' + path + '">' + icon("code-xml") + 'View on GitHub ' + icon("arrow-up-right") + '</a>';
+}
+
+all("[data-icon]").forEach(element => element.insertAdjacentHTML("afterbegin",icon(element.dataset.icon)));
+const modal = one("dialog");
+function inspect(item) {
+  byId("symbol").innerHTML = mark(item);
+  byId("componentTitle").textContent = item.name;
+  byId("purpose").textContent = item.purpose;
+  byId("facts").innerHTML = item.facts.map(([term,text]) => '<dt>'+term+'</dt><dd>'+text+'</dd>').join("");
+  byId("reference").innerHTML = source(item.path);
+  modal.showModal();
+  modal.scrollTop = 0;
+}
+one("dialog button").onclick = () => modal.close();
+modal.onclick = event => {
+  const box = modal.getBoundingClientRect();
+  if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) modal.close();
+};
+
+function place(id, parent, type) {
+  const item = parts[id];
+  const button = document.createElement("button");
+  button.id = id;
+  button.className = type + " " + item.color;
+  button.setAttribute("aria-haspopup","dialog");
+  button.innerHTML = type === "service" ?
+    icon(item.icon) + item.name + icon("chevron-right") :
+    mark(item) + "<span><strong>" + item.name + "</strong><small>" + item.caption + "</small></span>" + icon("arrow-up-right");
+  button.onclick = () => inspect(item);
+  one(parent).append(button);
+}
+["browser","web","postgres","feeds","worker","redis"].forEach(id => place(id,".system","node"));
+["auth","maps","ai","push","email"].forEach(id => place(id,".integrations","service"));
+["build","registry","migrate","revision","schedule"].forEach((id,index) => {
+  if (index) one(".pipeline").insertAdjacentHTML("beforeend",icon("arrow-right"));
+  place(id,".pipeline","stage");
+});
+
+function list(target,rows) {
+  byId(target).innerHTML = rows.map(([symbol,heading,tags,explanations,path]) => {
+    const chips = tags.length ? '<span class="tags">' + tags.map(t => "<span>"+t+"</span>").join("") + '</span>' : "";
+    const text = explanations.map(([label,description]) => "<p><b>"+label+"</b> · "+description+"</p>").join("");
+    return '<details><summary>'+mark({icon:symbol,color:"blue"})+'<strong>'+heading+'</strong>'+chips+icon("chevron-down")+'</summary><div class="more">'+text+source(path)+'</div></details>';
+  }).join("");
+}
+function stackView(showRepo) {
+  byId("repository").setAttribute("aria-pressed",String(showRepo));
+  byId("technologies").setAttribute("aria-pressed",String(!showRepo));
+  list("stackList",showRepo ? repo : stack);
+}
+byId("repository").onclick = () => stackView(true);
+byId("technologies").onclick = () => stackView(false);
+stackView(false);
+list("deployDetails",deployment);
+
+const scenario = byId("scenario");
+const steps = byId("steps");
+const next = byId("next");
+const previous = byId("previous");
+let position = 0;
+Object.keys(flows).forEach(name => scenario.add(new Option(name,name)));
+function showStep(index) {
+  const sequence = flows[scenario.value];
+  position = index;
+  const [heading,body,ids] = sequence[index];
+  const active = new Set(ids.split(" "));
+  byId("stepTitle").textContent = heading;
+  byId("stepBody").textContent = body;
+  steps.querySelector("span").textContent = "Step "+(index+1)+" of "+sequence.length;
+  steps.querySelectorAll("button").forEach((button,i) => {
+    button.classList.toggle("past",i<index);
+    if (i === index) button.setAttribute("aria-current","step");
+    else button.removeAttribute("aria-current");
+  });
+  previous.disabled = index === 0;
+  next.innerHTML = index === sequence.length-1 ? 'Restart '+icon("rotate-ccw") : 'Next '+icon("arrow-right");
+  all(".node,.service").forEach(button => button.classList.toggle("current",active.has(button.id)));
+  byId("https").classList.toggle("activeWire",active.has("browser") && active.has("web"));
+  byId("fetch").classList.toggle("activeWire",active.has("feeds") && active.has("worker"));
+  const usesData = active.has("redis") || active.has("postgres");
+  const processes = active.has("worker") || active.has("web");
+  byId("upper").classList.toggle("from",usesData && active.has("web"));
+  byId("upper").classList.toggle("to",processes && active.has("postgres"));
+  byId("lower").classList.toggle("from",usesData && active.has("worker"));
+  byId("lower").classList.toggle("to",processes && active.has("redis"));
+  const crossesRows = (active.has("web") && active.has("redis")) ||
+                      (active.has("worker") && active.has("postgres"));
+  one(".bridge").classList.toggle("activeWire",crossesRows);
+}
+function startFlow() {
+  steps.replaceChildren(document.createElement("span"));
+  flows[scenario.value].forEach(([name],i) => {
+    const button = document.createElement("button");
+    button.setAttribute("aria-label",(i+1)+". "+name);
+    button.title = name;
+    button.onclick = () => showStep(i);
+    steps.append(button);
+  });
+  showStep(0);
+}
+scenario.onchange = startFlow;
+previous.onclick = () => showStep(position-1);
+next.onclick = () => showStep((position+1) % flows[scenario.value].length);
+const pages = {
+  architecture:["System architecture","SafeWatch brings public alerts and resident reports together on a live map of New York City."],
+  flows:["How it works","Choose a scenario and follow the highlighted components."],
+  stack:["Tech stack","Explore the tools behind each layer and where they live in the codebase."],
+  deploy:["Deployment","One container image runs the web app, database migrations and scheduled worker."]
+};
+function navigate() {
+  const key = location.hash.slice(1);
+  const page = Object.hasOwn(pages,key) ? key : "architecture";
+  const walk = page === "flows";
+  document.title = "SafeWatch · " + pages[page][0];
+  byId("title").textContent = pages[page][0];
+  byId("subtitle").textContent = pages[page][1];
+  all("nav a").forEach(link => {
+    if (link.hash === "#"+page) link.setAttribute("aria-current","page");
+    else link.removeAttribute("aria-current");
+  });
+  byId("explore").hidden = page !== "architecture";
+  byId("diagram").hidden = page !== "architecture" && !walk;
+  byId("switch").hidden = byId("stackList").hidden = page !== "stack";
+  byId("release").hidden = page !== "deploy";
+  byId("walkthrough").hidden = scenario.hidden = !walk;
+  document.body.classList.toggle("walk",walk);
+  if (modal.open) modal.close();
+  all(".current,.wire,.bridge").forEach(node => node.classList.remove("current","from","to","activeWire"));
+  if (walk) {
+    scenario.selectedIndex = 0;
+    startFlow();
+  }
+  window.scrollTo(0,0);
+}
+window.addEventListener("hashchange",navigate);
+navigate();
+</script>
+</body>
+</html>
