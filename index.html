@@ -449,7 +449,7 @@ const parts = {
     purpose:"Redis stores saved user locations and indexes incident coordinates for nearby searches.",
     facts:[
       ["Search","The web app can find nearby incidents using a geographic radius query."],
-      ["Match subscribers","The shared push code reads saved coordinates in batches and calculates the distance to each new incident."],
+      ["Match subscribers","The shared push code reads all saved coordinates in one pipelined request and calculates the distance to each new incident."],
       ["When indexing fails","PostgreSQL retains the incident. A location lookup can miss a pin until the index is updated."]
     ], path:"packages/redis/src/geo.ts"
   },
@@ -466,7 +466,7 @@ const parts = {
   ai: {
     name:"AI services", icon:"audio-lines", color:"blue",
     purpose:"The application uses an OpenAI-compatible API for two independent tasks.",
-    facts:[["In the web app","Voice transcription turns a recording into editable text. The resident reviews it before submitting."],["In the worker","A scheduled task adds a one-sentence summary to incidents. Local development can use stand-ins."]], path:"packages/services/src/summarize.ts"
+    facts:[["In the web app","Voice transcription turns a recording into editable text. The resident reviews it before submitting."],["In the worker","A scheduled task gives each incident a one-sentence summary. Open incidents with updates or a longer description also get a short brief. Local development can use stand-ins."]], path:"packages/services/src/summarize.ts"
   },
   push: {
     name:"Web Push", icon:"bell", color:"blue",
@@ -518,14 +518,14 @@ const flows = {
     ["The worker checks three feeds","Every five minutes, the worker requests NWS weather alerts, NYC 311 service requests and MTA subway alerts. If one source fails, it continues with the others.","feeds worker"],
     ["Each event gets one record","A source-specific ID lets the worker update the same PostgreSQL record across polls. It indexes coordinates in Redis when available.","worker postgres redis"],
     ["Eligible events trigger push","The worker checks new weather and 311 incidents against subscribers’ saved locations. MTA alerts appear in the app without a nearby push.","worker redis push"],
-    ["The worker adds a summary","The summary task turns a longer incident description into one plain-language sentence and saves it alongside the original.","worker ai postgres"],
+    ["The worker adds a summary","The summary task writes a one-sentence, plain-language summary of each incident and saves it alongside the original. Open incidents with updates or a longer description also get a two-to-four-sentence brief.","worker ai postgres"],
     ["Residents see the update","The web app reads the latest incidents. A subway disruption spanning multiple stops can appear in the feed without a map pin.","postgres web browser"]
   ],
   "Nearby notification":[
     ["A resident opts in","They save a location and enable push. The browser registers a service worker and shares its subscription with the API.","browser web"],
     ["SafeWatch stores two pieces","PostgreSQL holds the browser subscription. Redis holds the location the resident wants to monitor.","web postgres redis"],
     ["A new incident arrives","The web app handles community reports. The scheduled worker handles weather and 311 incidents. Both run the same matching code.","web worker"],
-    ["The matcher checks one mile","The matcher reads saved coordinates from Redis and calculates distances. It skips the reporter and users who already have an alert for this incident.","redis postgres"],
+    ["The matcher checks one mile","The matcher reads saved coordinates from Redis and calculates distances. For a community report, it skips the reporter and anyone who already has an alert for that report.","redis postgres"],
     ["The browser shows the alert","The sender records the delivery outcome. Tapping the notification opens the incident, even if the map was closed.","push browser"]
   ],
   "SOS contacts":[
